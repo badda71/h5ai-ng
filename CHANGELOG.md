@@ -3,6 +3,11 @@
 <!-- End each version with an optional ### Contributors section. Verify PRs and credit each human contributor except the repository owner (awesometic) once as in v0.31.7. Omit the section if there are none. -->
 
 
+## Unreleased
+
+* thumbnails: photos that a camera or phone marks as rotated or mirrored, such as portrait shots, are no longer shown sideways or back to front; delete `_h5ai/public/cache/thumbs` to redo thumbnails made before
+
+
 ## v0.31.8 - *2026-12-24*
 
 * thumbnails: set the new option `thumbnails.fit` to `true` to show the whole picture instead of cropping it to fill the thumbnail; it is off by default
