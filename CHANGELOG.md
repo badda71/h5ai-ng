@@ -6,6 +6,7 @@
 ## Unreleased
 
 * info page: with `update.enabled` in `options.json`, a logged-in admin can install the latest release or the latest commit from a GitHub repository; this needs your own password and PHP write access to `_h5ai`, and is not for Docker
+* thumbnails: videos without `ffmpeg` or `avconv`, and PDFs without `convert` or `gm`, are no longer read as pictures, which could keep the server busy until PHP was killed; an `.ico` or damaged file no longer breaks the other thumbnails requested with it
 
 
 ## v0.31.8 - *2026-12-24*
