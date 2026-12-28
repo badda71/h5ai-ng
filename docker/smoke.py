@@ -146,6 +146,18 @@ def image_size(body):
     return json.loads(dimensions)
 
 
+def marked_corner(body):
+    return subprocess.check_output(
+        ["docker", "exec", "-i", name, "php", "-r",
+         "$image = imagecreatefromstring(stream_get_contents(STDIN));"
+         "$right = imagesx($image) - 9; $bottom = imagesy($image) - 9;"
+         "foreach (['top-left' => [8, 8], 'top-right' => [$right, 8], 'bottom-right' => [$right, $bottom],"
+         " 'bottom-left' => [8, $bottom]] as $corner => [$x, $y])"
+         " if ((imagecolorat($image, $x, $y) & 255) > 128) echo $corner;"],
+        input=body, timeout=60,
+    ).decode()
+
+
 def wait_for_logs(markers, timeout=30):
     paths = {
         "nginx_access": "/logs/nginx/access.log",
@@ -546,6 +558,20 @@ try:
     fitted = api({"action": "get", "thumbs": requested_thumbs[:1]})["thumbs"][0]
     dimensions = image_size(request(fitted)[1])
     assert dimensions == [320, 180], ("Fitted thumbnail dimensions", fitted, dimensions)
+    # every EXIF orientation that turns or mirrors a photo, stored 320x180 with a mark in its first corner
+    docker("exec", name, "php", "-r",
+           r'$im=imagecreatetruecolor(320,180); imagefilledrectangle($im,0,0,63,63,0xffffff);'
+           r'ob_start(); imagejpeg($im); $jpeg=ob_get_clean();'
+           r'foreach (range(2,8) as $o) {'
+           r'$exif="Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".chr($o)."\0\0\0\0\0\0";'
+           r'file_put_contents("/h5ai/turned$o.jpg", substr($jpeg,0,2)."\xff\xe1\0\x22".$exif.substr($jpeg,2)); }')
+    upright = {2: ([320, 180], "top-right"), 3: ([320, 180], "bottom-right"), 4: ([320, 180], "bottom-left"),
+               5: ([135, 240], "top-left"), 6: ([135, 240], "top-right"), 7: ([135, 240], "bottom-right"),
+               8: ([135, 240], "bottom-left")}
+    turned = api({"action": "get", "thumbs": [dict(requested_thumbs[0], href=f"/turned{o}.jpg") for o in upright]})
+    for (orientation, expected), thumb in zip(upright.items(), turned["thumbs"], strict=True):
+        body = request(thumb)[1]
+        assert (image_size(body), marked_corner(body)) == expected, ("Thumbnail of a turned photo", orientation, thumb)
     docker("exec", name, "sed", "-i", 's/"fit": true,/"fit": false,/', OPTIONS)
     # sizes the interface never requests are refused, so the cache cannot grow without bound
     odd = api({"action": "get", "thumbs": [{"type": "img", "href": "/image.png", "width": 121, "height": 80}]})

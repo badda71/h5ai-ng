@@ -73,10 +73,11 @@ class Thumb {
             if($et !== false) {
                 file_put_contents($thumb_path, $et);
                 $image->set_source($thumb_path);
-                $image->normalize_exif_orientation($source_path);
             } else {
                 $image->set_source($source_path);
             }
+            // the pixels may be stored turned or mirrored, and GD ignores the EXIF tag saying so
+            $image->normalize_exif_orientation($source_path, max($width, $height));
 
             $image->thumb($width, $height, $fit);
             $image->save_dest_jpeg($thumb_path, 80);
@@ -252,26 +253,51 @@ class Image {
         }
     }
 
-    public function normalize_exif_orientation($exif_source_file = null) {
+    // turns the picture upright, and may scale it down, but not below $min_side on its shorter side
+    public function normalize_exif_orientation($exif_source_file, $min_side) {
         if (is_null($this->source) || !function_exists('exif_read_data')) {
             return;
         }
 
-        if ($exif_source_file === null) {
-            $exif_source_file = $this->source_file;
+        // a file without EXIF data, such as a PNG, is not an error
+        $exif = @exif_read_data($exif_source_file);
+        // the counterclockwise turn, and whether to mirror after it
+        // match, not an array lookup: a damaged tag can hold a list of values
+        [$angle, $mirror] = match ($exif['Orientation'] ?? null) {
+            2 => [0, true],
+            3 => [180, false],
+            4 => [180, true],
+            5 => [270, true],
+            6 => [270, false],
+            7 => [90, true],
+            8 => [90, false],
+            default => [0, false],
+        };
+        if ($angle === 0 && !$mirror) {
+            return;
         }
 
-        $exif = exif_read_data($exif_source_file);
-        switch (@$exif['Orientation']) {
-            case 3:
-                $this->rotate(180);
-                break;
-            case 6:
-                $this->rotate(270);
-                break;
-            case 8:
-                $this->rotate(90);
-                break;
+        // turning copies the picture, and a large photo may not fit into memory_limit twice
+        $this->shrink($min_side);
+        $this->rotate($angle);
+        if ($mirror) {
+            imageflip($this->source, IMG_FLIP_HORIZONTAL);
         }
+    }
+
+    private function shrink($min_side) {
+        $scale = $min_side / min($this->width, $this->height);
+        if ($scale >= 1) {
+            return;
+        }
+
+        $width = (int) round($this->width * $scale);
+        $height = (int) round($this->height * $scale);
+        $small = imagecreatetruecolor($width, $height);
+        imagecopyresampled($small, $this->source, 0, 0, 0, 0, $width, $height, $this->width, $this->height);
+
+        $this->source = $small;
+        $this->width = $width;
+        $this->height = $height;
     }
 }
